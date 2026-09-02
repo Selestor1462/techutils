@@ -25,6 +25,7 @@
         "mod.litematica.OverlayRendererMixin",
         "mod.litematica.PlacementManagerTaskRebuildMixin",
         "mod.litematica.RayTraceUtilsMixin",
+        "mod.litematica.GuiGraphicsMixin",
         "mod.litematica.RenderUtilsMixin",
         "mod.litematica.SchematicVerifierMixin",
         "mod.litematica.WidgetListSchematicVerificationResultsMixin",

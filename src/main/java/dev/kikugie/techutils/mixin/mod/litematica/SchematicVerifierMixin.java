@@ -14,6 +14,9 @@ import fi.dy.masa.litematica.data.EntityDataManager;
 import fi.dy.masa.litematica.scheduler.tasks.TaskBase;
 import fi.dy.masa.litematica.schematic.placement.SchematicPlacement;
 import fi.dy.masa.litematica.schematic.verifier.SchematicVerifier;
+import fi.dy.masa.litematica.schematic.verifier.SchematicVerifier.BlockMismatch;
+import fi.dy.masa.litematica.schematic.verifier.SchematicVerifier.MismatchRenderPos;
+import fi.dy.masa.litematica.schematic.verifier.SchematicVerifier.MismatchType;
 import fi.dy.masa.litematica.util.ItemUtils;
 import fi.dy.masa.malilib.util.IntBoundingBox;
 import fi.dy.masa.malilib.util.WorldUtils;
@@ -33,6 +36,7 @@ import net.minecraft.world.item.component.CustomData;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.entity.CrafterBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BooleanProperty;
 import net.minecraft.world.level.block.state.properties.Property;
@@ -52,22 +56,27 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.util.*;
 
-import static fi.dy.masa.litematica.schematic.verifier.SchematicVerifier.BlockMismatch;
-import static fi.dy.masa.litematica.schematic.verifier.SchematicVerifier.MismatchRenderPos;
-import static fi.dy.masa.litematica.schematic.verifier.SchematicVerifier.MismatchType;
-
 @Mixin(value = SchematicVerifier.class, remap = false)
-public abstract class SchematicVerifierMixin<InventoryBE extends BlockEntity & Container> extends TaskBase implements SchematicVerifierExtension {
-	@Shadow @Final private static BlockPos.MutableBlockPos MUTABLE_POS;
-	@Shadow private SchematicPlacement schematicPlacement;
-	@Shadow private ClientLevel worldClient;
+public abstract class SchematicVerifierMixin<InventoryBE extends BlockEntity & Container> extends TaskBase
+		implements SchematicVerifierExtension {
+	@Shadow
+	@Final
+	private static BlockPos.MutableBlockPos MUTABLE_POS;
+	@Shadow
+	private SchematicPlacement schematicPlacement;
+	@Shadow
+	private ClientLevel worldClient;
 
-	@Shadow protected abstract void addAndSortPositions(MismatchType type, ArrayListMultimap<Pair<BlockState, BlockState>, BlockPos> sourceMap, List<BlockPos> listOut, int maxEntries);
+	@Shadow
+	protected abstract void addAndSortPositions(MismatchType type,
+			ArrayListMultimap<Pair<BlockState, BlockState>, BlockPos> sourceMap, List<BlockPos> listOut,
+			int maxEntries);
 
 	@Unique
 	private final Set<Pair<InventoryBE, InventoryBE>> wrongInventories = new ReferenceOpenHashSet<>();
 	@Unique
-	private final ArrayListMultimap<Pair<BlockState, BlockState>, BlockPos> wrongInventoriesPositions = ArrayListMultimap.create();
+	private final ArrayListMultimap<Pair<BlockState, BlockState>, BlockPos> wrongInventoriesPositions = ArrayListMultimap
+			.create();
 	@Unique
 	private final List<BlockPos> wrongInventoriesPositionsClosest = new ArrayList<>();
 	@Unique
@@ -90,55 +99,33 @@ public abstract class SchematicVerifierMixin<InventoryBE extends BlockEntity & C
 		return isLoaded && canProcessChunk(pos);
 	}
 
-	@Redirect(
-		method = "verifyChunks",
-		slice = @Slice(
-			from = @At(value = "INVOKE", target = "Lfi/dy/masa/litematica/world/ChunkManagerSchematic;hasChunk(II)Z")
-		),
-		at = @At(
-			value = "INVOKE",
-			target = "Lnet/minecraft/client/multiplayer/ClientLevel;getChunk(II)Lnet/minecraft/world/level/chunk/LevelChunk;",
-			ordinal = 0,
-			remap = true
-		)
-	)
+	@Redirect(method = "verifyChunks", slice = @Slice(from = @At(value = "INVOKE", target = "Lfi/dy/masa/litematica/world/ChunkManagerSchematic;hasChunk(II)Z")), at = @At(value = "INVOKE", target = "Lnet/minecraft/client/multiplayer/ClientLevel;getChunk(II)Lnet/minecraft/world/level/chunk/LevelChunk;", ordinal = 0, remap = true))
 	private LevelChunk pickBestWorld(ClientLevel clientLevel, int x, int z) {
 		return (WorldUtils.getBestWorld(mc) instanceof Level level ? level : clientLevel).getChunk(x, z);
 	}
 
-	/**
-	 * Basically a clone of {@link fi.dy.masa.litematica.scheduler.tasks.TaskSaveSchematic#canProcessChunk}
-	 */
 	@Unique
-	private boolean canProcessChunk(ChunkPos pos)
-	{
-		// Request entity data from Servux, if the ClientWorld matches, and treat it as not yet loaded
+	private boolean canProcessChunk(ChunkPos pos) {
 		EntityDataManager edm = EntityDataManager.getInstance();
 		if ((edm.hasServuxServer() || edm.getIfReceivedBackupPackets())
-			&& Objects.equals(edm.getClientWorld(), this.worldClient)
-			&& !edm.hasCompletedChunk(pos))
-		{
+				&& Objects.equals(edm.getClientWorld(), this.worldClient)
+				&& !edm.hasCompletedChunk(pos)) {
 			if (edm.hasPendingChunk(pos))
 				return false;
 
 			ImmutableMap<String, IntBoundingBox> volumes = schematicPlacement.getBoxesWithinChunk(pos.x, pos.z);
-			int minY = 319;         // Invert Values
+			int minY = 319;
 			int maxY = -64;
 
-			for (Map.Entry<String, IntBoundingBox> volumeEntry : volumes.entrySet())
-			{
+			for (Map.Entry<String, IntBoundingBox> volumeEntry : volumes.entrySet()) {
 				IntBoundingBox bb = volumeEntry.getValue();
-
 				minY = Math.min(bb.minY(), minY);
 				maxY = Math.max(bb.maxY(), maxY);
 			}
 
-			if (edm.hasServuxServer())
-			{
+			if (edm.hasServuxServer()) {
 				edm.requestServuxBulkEntityData(pos, minY, maxY);
-			}
-			else if (edm.getIfReceivedBackupPackets())
-			{
+			} else if (edm.getIfReceivedBackupPackets()) {
 				edm.requestBackupBulkEntityData(pos, minY, maxY);
 			}
 
@@ -149,7 +136,8 @@ public abstract class SchematicVerifierMixin<InventoryBE extends BlockEntity & C
 	}
 
 	@Inject(method = "verifyChunk", at = @At(value = "INVOKE", target = "Lfi/dy/masa/litematica/schematic/verifier/SchematicVerifier;checkBlockStates(IIILnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/world/level/block/state/BlockState;)V", remap = true))
-	private void checkInventories(ChunkAccess chunkClient, ChunkAccess chunkSchematic, IntBoundingBox box, CallbackInfoReturnable<Boolean> cir) {
+	private void checkInventories(ChunkAccess chunkClient, ChunkAccess chunkSchematic, IntBoundingBox box,
+			CallbackInfoReturnable<Boolean> cir) {
 		if (ignoredInventories.contains(MUTABLE_POS)) {
 			return;
 		}
@@ -157,7 +145,7 @@ public abstract class SchematicVerifierMixin<InventoryBE extends BlockEntity & C
 		var expectedBE = chunkSchematic.getBlockEntity(MUTABLE_POS);
 		var foundBE = chunkClient.getBlockEntity(MUTABLE_POS);
 		if (!(expectedBE instanceof Container expected && foundBE instanceof Container found)
-			|| expectedBE.getType() != foundBE.getType()) {
+				|| expectedBE.getType() != foundBE.getType()) {
 			return;
 		}
 
@@ -177,16 +165,26 @@ public abstract class SchematicVerifierMixin<InventoryBE extends BlockEntity & C
 				predFailed = !predicate.test(foundStack);
 			}
 
+			boolean crafterLockMismatch = false;
+			if (expected instanceof CrafterBlockEntity expectedCrafter
+					&& found instanceof CrafterBlockEntity foundCrafter) {
+				// Flag mismatch if lock states differ, or if it's locked and contains an item
+				// illegally
+				boolean expectedLocked = expectedCrafter.isSlotDisabled(i);
+				boolean foundLocked = foundCrafter.isSlotDisabled(i);
+				crafterLockMismatch = (expectedLocked != foundLocked) || (expectedLocked && !foundStack.isEmpty());
+			}
+
 			if (predFailed != null
-				? predFailed
-				: expectedStack.getItem() != foundStack.getItem()
-					|| expectedStack.getCount() != foundStack.getCount()
-					|| verifyItemComponents
-					&& !Objects.equals(expectedStack.getComponents(), foundStack.getComponents())
-			) {
+					? predFailed
+					: expectedStack.getItem() != foundStack.getItem()
+							|| expectedStack.getCount() != foundStack.getCount()
+							|| verifyItemComponents
+									&& !Objects.equals(expectedStack.getComponents(), foundStack.getComponents())
+							|| crafterLockMismatch) {
 				var pos = MUTABLE_POS.immutable();
-				//noinspection unchecked
-				var pair = populateTooltipsIfNecessary((InventoryBE) expected, (InventoryBE) found, verifyItemComponents);
+				var pair = populateTooltipsIfNecessary((InventoryBE) expected, (InventoryBE) found,
+						verifyItemComponents);
 				wrongInventories.add(pair);
 				warCrime(pair.getLeft(), pair.getRight(), itemsForStates, pos);
 				break;
@@ -194,11 +192,9 @@ public abstract class SchematicVerifierMixin<InventoryBE extends BlockEntity & C
 		}
 	}
 
-	/**
-	 * I ask for your forgiveness, future viewer (this makes differentiating inventories with the same block state possible)
-	 */
 	@Unique
-	private void warCrime(InventoryBE expected, InventoryBE found, IdentityHashMap<BlockState, ItemStack> itemsForStates, BlockPos pos) {
+	private void warCrime(InventoryBE expected, InventoryBE found,
+			IdentityHashMap<BlockState, ItemStack> itemsForStates, BlockPos pos) {
 		BlockState foundState = found.getBlockState();
 		HashMap<Property<?>, Comparable<?>> propertyMap = new HashMap<>(foundState.getValues());
 
@@ -245,12 +241,74 @@ public abstract class SchematicVerifierMixin<InventoryBE extends BlockEntity & C
 					)
 				);
 			}
+
+			// Crafter Lock Verification
+			if (expectedNew instanceof CrafterBlockEntity expectedCrafter && foundNew instanceof CrafterBlockEntity foundCrafter) {
+				boolean expectedLocked = expectedCrafter.isSlotDisabled(i);
+				boolean foundLocked = foundCrafter.isSlotDisabled(i);
+
+				boolean hasLockMismatch = expectedLocked != foundLocked;
+				boolean itemInLockedSlot = expectedLocked && !foundStack.isEmpty();
+
+				if (hasLockMismatch || itemInLockedSlot) {
+					ItemStack dummy = new ItemStack(net.minecraft.world.item.Items.GRAY_STAINED_GLASS_PANE);
+					dummy.set(DataComponents.CUSTOM_NAME, Component.literal("Locked Slot Dummy")
+						.withStyle(style -> style.withColor(ChatFormatting.GRAY).withItalic(false)));
+
+					ItemStack targetStack;
+
+					if (expectedLocked) {
+						if (!foundStack.isEmpty()) {
+							// RED: Locked slot containing a physical item
+							expectedNew.setItem(i, dummy.copy());
+							targetStack = foundStack;
+						} else {
+							// ORANGE: Should be locked, but is unlocked/empty in world.
+							ItemStack dummySchem = dummy.copy();
+							ItemStack dummyFound = dummy.copy();
+							dummyFound.setCount(2);
+							dummyFound.set(DataComponents.CUSTOM_NAME, Component.literal("Orange Slot Dummy")
+								.withStyle(style -> style.withColor(ChatFormatting.GRAY).withItalic(false)));
+
+							expectedNew.setItem(i, dummySchem);
+							foundNew.setItem(i, dummyFound);
+							targetStack = dummyFound;
+						}
+					} else {
+						// PURPLE: Should be unlocked, but is wrongly locked in-world.
+						ItemStack purpleDummy = dummy.copy();
+						purpleDummy.set(DataComponents.CUSTOM_NAME, Component.literal("Purple Slot Dummy")
+							.withStyle(style -> style.withColor(ChatFormatting.DARK_PURPLE).withItalic(false)));
+						
+						foundNew.setItem(i, purpleDummy);
+						targetStack = purpleDummy;
+					}
+
+					Component lockErrorMsg = Component.literal(expectedLocked ? "Slot should be locked!" : "Slot should be unlocked!")
+						.withStyle(style -> style.withColor(ChatFormatting.GOLD).withItalic(false));
+
+					targetStack.update(DataComponents.CUSTOM_DATA, CustomData.EMPTY, nbtComponent ->
+						nbtComponent.update(nbt ->
+							nbt.put(ERROR_LINES_ID, ERROR_LINES_CODEC
+								.encodeStart(NbtOps.INSTANCE, List.of(lockErrorMsg)).getOrThrow())
+						)
+					);
+				} else if (expectedLocked && foundLocked) {
+					// Perfectly matching locks get clean visual texture on both sides
+					ItemStack dummy = new ItemStack(net.minecraft.world.item.Items.GRAY_STAINED_GLASS_PANE);
+					dummy.set(DataComponents.CUSTOM_NAME, Component.literal("Locked Slot Dummy")
+						.withStyle(style -> style.withColor(ChatFormatting.GRAY).withItalic(false)));
+					expectedNew.setItem(i, dummy.copy());
+					foundNew.setItem(i, dummy.copy());
+				}
+			}
 		}
 		return Pair.of(expectedNew, foundNew);
 	}
 
 	@Inject(method = "addCountFor", at = @At("HEAD"), cancellable = true)
-	private void addCountForWrongInventories(MismatchType mismatchType, ArrayListMultimap<Pair<BlockState, BlockState>, BlockPos> map, List<BlockMismatch> list, CallbackInfo ci) {
+	private void addCountForWrongInventories(MismatchType mismatchType,
+			ArrayListMultimap<Pair<BlockState, BlockState>, BlockPos> map, List<BlockMismatch> list, CallbackInfo ci) {
 		if (mismatchType != WRONG_INVENTORIES) {
 			return;
 		}
@@ -259,7 +317,6 @@ public abstract class SchematicVerifierMixin<InventoryBE extends BlockEntity & C
 			BlockState leftState = pair.getLeft().getBlockState();
 			BlockState rightState = pair.getRight().getBlockState();
 			BlockMismatch blockMismatch = new BlockMismatch(WRONG_INVENTORIES, leftState, rightState, 1);
-			//noinspection unchecked
 			((BlockMismatchExtension<InventoryBE>) blockMismatch).setInventories$techutils(pair);
 			list.add(blockMismatch);
 		}
@@ -267,14 +324,16 @@ public abstract class SchematicVerifierMixin<InventoryBE extends BlockEntity & C
 	}
 
 	@Inject(method = "toggleMismatchEntrySelected", at = @At(value = "INVOKE", target = "Lcom/google/common/collect/HashMultimap;remove(Ljava/lang/Object;Ljava/lang/Object;)Z"))
-	private void tryRemoveSelectedInventoryMismatch(BlockMismatch mismatch, CallbackInfo ci, @Local(name = "type") MismatchType type) {
+	private void tryRemoveSelectedInventoryMismatch(BlockMismatch mismatch, CallbackInfo ci,
+			@Local(name = "type") MismatchType type) {
 		if (type == WRONG_INVENTORIES) {
 			selectedInventoryMismatches.remove(mismatch);
 		}
 	}
 
 	@Inject(method = "toggleMismatchEntrySelected", at = @At(value = "INVOKE", target = "Lcom/google/common/collect/HashMultimap;put(Ljava/lang/Object;Ljava/lang/Object;)Z"))
-	private void tryAddSelectedInventoryMismatch(BlockMismatch mismatch, CallbackInfo ci, @Local(name = "type") MismatchType type) {
+	private void tryAddSelectedInventoryMismatch(BlockMismatch mismatch, CallbackInfo ci,
+			@Local(name = "type") MismatchType type) {
 		if (type == WRONG_INVENTORIES) {
 			selectedInventoryMismatches.add(mismatch);
 		}
@@ -288,7 +347,9 @@ public abstract class SchematicVerifierMixin<InventoryBE extends BlockEntity & C
 	}
 
 	@WrapOperation(method = "getMismatchOverviewCombined", at = @At(value = "INVOKE", target = "Lfi/dy/masa/litematica/schematic/verifier/SchematicVerifier;addCountFor(Lfi/dy/masa/litematica/schematic/verifier/SchematicVerifier$MismatchType;Lcom/google/common/collect/ArrayListMultimap;Ljava/util/List;)V", ordinal = 0))
-	private void updateClosestWrongInventoriesPositions(SchematicVerifier instance, MismatchType type, ArrayListMultimap<Pair<BlockState, BlockState>, BlockPos> positions, List<BlockMismatch> list, Operation<Void> original) {
+	private void updateClosestWrongInventoriesPositions(SchematicVerifier instance, MismatchType type,
+			ArrayListMultimap<Pair<BlockState, BlockState>, BlockPos> positions, List<BlockMismatch> list,
+			Operation<Void> original) {
 		original.call(instance, WRONG_INVENTORIES, wrongInventoriesPositions, list);
 		original.call(instance, type, positions, list);
 	}
@@ -299,13 +360,15 @@ public abstract class SchematicVerifierMixin<InventoryBE extends BlockEntity & C
 	}
 
 	@WrapOperation(method = "combineClosestPositions", at = @At(value = "INVOKE", target = "Lfi/dy/masa/litematica/schematic/verifier/SchematicVerifier;getMismatchRenderPositionFor(Lfi/dy/masa/litematica/schematic/verifier/SchematicVerifier$MismatchType;Ljava/util/List;)V", ordinal = 0))
-	private void updateClosestWrongInventoriesPositions(SchematicVerifier instance, MismatchType type, List<MismatchRenderPos> tempList, Operation<Void> original) {
+	private void updateClosestWrongInventoriesPositions(SchematicVerifier instance, MismatchType type,
+			List<MismatchRenderPos> tempList, Operation<Void> original) {
 		original.call(instance, WRONG_INVENTORIES, tempList);
 		original.call(instance, type, tempList);
 	}
 
 	@Inject(method = "getMapForMismatchType", at = @At("HEAD"), cancellable = true)
-	private void addWrongInventoriesMap(MismatchType mismatchType, CallbackInfoReturnable<ArrayListMultimap<Pair<BlockState, BlockState>, BlockPos>> cir) {
+	private void addWrongInventoriesMap(MismatchType mismatchType,
+			CallbackInfoReturnable<ArrayListMultimap<Pair<BlockState, BlockState>, BlockPos>> cir) {
 		if (mismatchType == WRONG_INVENTORIES) {
 			cir.setReturnValue(wrongInventoriesPositions);
 		}
@@ -319,7 +382,9 @@ public abstract class SchematicVerifierMixin<InventoryBE extends BlockEntity & C
 	}
 
 	@ModifyExpressionValue(method = "ignoreStateMismatch(Lfi/dy/masa/litematica/schematic/verifier/SchematicVerifier$BlockMismatch;Z)V", at = @At(value = "INVOKE", target = "Lfi/dy/masa/litematica/schematic/verifier/SchematicVerifier;getMapForMismatchType(Lfi/dy/masa/litematica/schematic/verifier/SchematicVerifier$MismatchType;)Lcom/google/common/collect/ArrayListMultimap;"))
-	private ArrayListMultimap<Pair<BlockState, BlockState>, BlockPos> removeInventoryIfNecessary(ArrayListMultimap<Pair<BlockState, BlockState>, BlockPos> positions, @Local(argsOnly = true) BlockMismatch mismatch) {
+	private ArrayListMultimap<Pair<BlockState, BlockState>, BlockPos> removeInventoryIfNecessary(
+			ArrayListMultimap<Pair<BlockState, BlockState>, BlockPos> positions,
+			@Local(argsOnly = true) BlockMismatch mismatch) {
 		if (positions == wrongInventoriesPositions) {
 			ignoredInventories.add(positions.get(Pair.of(mismatch.stateExpected, mismatch.stateFound)).getFirst());
 			wrongInventories.remove(((BlockMismatchExtension<?>) mismatch).getInventories$techutils());

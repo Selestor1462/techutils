@@ -26,6 +26,7 @@ import net.minecraft.world.inventory.ResultContainer;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.entity.CrafterBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
 import org.jetbrains.annotations.Nullable;
@@ -72,7 +73,8 @@ public class InventoryOverlay {
 			return;
 		BlockPos pos = lastClickedPos;
 		Level level = WorldUtils.getBestWorld(Minecraft.getInstance());
-		if (!(ContainerUtils.validateContainer(level, pos, level.getBlockState(pos)).orElse(null) instanceof MenuConstructor))
+		if (!(ContainerUtils.validateContainer(level, pos, level.getBlockState(pos)).orElse(null) instanceof MenuConstructor)
+			&& !(level.getBlockEntity(pos) instanceof CrafterBlockEntity))
 			return;
 		if (InteractionHandler.contains(pos))
 			return;
@@ -164,9 +166,42 @@ public class InventoryOverlay {
 			schematicStack = ItemStack.EMPTY;
 		}
 
+		// Crafter Lock Verification
+		Container worldInv = this.entry.getWorldInventory().orElse(null);
+		Container schematicInv = this.entry.getPlacementInventory().orElse(null);
+
+		CrafterBlockEntity worldCrafter = null;
+		if (worldInv instanceof CrafterBlockEntity crafter) {
+			worldCrafter = crafter;
+		} else if (lastClickedPos != null && Minecraft.getInstance().level != null) {
+			var be = Minecraft.getInstance().level.getBlockEntity(lastClickedPos);
+			if (be instanceof CrafterBlockEntity crafter) {
+				worldCrafter = crafter;
+			}
+		}
+
+		boolean hasLockMismatch = false;
+		boolean expectedLocked = false;
+		if (worldCrafter != null && schematicInv instanceof CrafterBlockEntity schematicCrafter) {
+			expectedLocked = schematicCrafter.isSlotDisabled(slot.getContainerSlot());
+			boolean foundLocked = worldCrafter.isSlotDisabled(slot.getContainerSlot());
+			hasLockMismatch = (expectedLocked != foundLocked);
+		}
+
 		int color = 0;
 		boolean shouldRenderItemAsTransparent = false;
-		if (ItemPredicateUtils.getPredicate(schematicStack) instanceof ItemPredicate predicate) {
+
+		if (hasLockMismatch) {
+			if (expectedLocked) {
+				if (!stack.isEmpty()) {
+					color = this.WRONG_COLOR;      // Red: Should be locked, but a physical item is inside
+				} else {
+					color = this.MISMATCHED_COLOR; // Orange: Should be locked, but is unlocked and empty
+				}
+			} else {
+				color = this.EXTRA_COLOR;          // Purple: Should be unlocked, but was mistakenly locked
+			}
+		} else if (ItemPredicateUtils.getPredicate(schematicStack) instanceof ItemPredicate predicate) {
 			if (stack.isEmpty()) {
 				color = this.MISSING_COLOR;
 				stack = ItemPredicateUtils.getPlaceholder(schematicStack) instanceof ItemStack placeholder
