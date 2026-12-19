@@ -81,8 +81,105 @@ public abstract class SchematicVerifierMixin<InventoryBE extends BlockEntity & C
 	}
 
 	@Override
+	public List<BlockMismatch> getSimilarWrongInventoryMismatches$techutils(BlockMismatch mismatch) {
+		var selectedInventories = ((BlockMismatchExtension<InventoryBE>) (Object) mismatch).getInventories$techutils();
+		if (selectedInventories == null) {
+			return List.of(mismatch);
+		}
+
+		var selectedDifference = getInventoryDifference(selectedInventories);
+		if (selectedDifference.isEmpty()) {
+			return List.of(mismatch);
+		}
+
+		List<BlockMismatch> similarMismatches = new ArrayList<>();
+		for (Pair<InventoryBE, InventoryBE> inventories : wrongInventories) {
+			if (inventories.getLeft().getType() != selectedInventories.getLeft().getType()
+				|| inventories.getRight().getType() != selectedInventories.getRight().getType()
+				|| !hasSameInventoryDifference(selectedDifference, getInventoryDifference(inventories))) {
+				continue;
+			}
+
+			var similarMismatch = new BlockMismatch(WRONG_INVENTORIES, inventories.getLeft().getBlockState(), inventories.getRight().getBlockState(), 1);
+			((BlockMismatchExtension<InventoryBE>) (Object) similarMismatch).setInventories$techutils(inventories);
+			similarMismatches.add(similarMismatch);
+		}
+		return similarMismatches;
+	}
+
+	@Override
 	public int getWrongInventoriesCount$techutils() {
 		return wrongInventories.size();
+	}
+
+	@Unique
+	private List<Pair<ItemStack, Integer>> getInventoryDifference(Pair<InventoryBE, InventoryBE> inventories) {
+		List<ItemStack> itemTypes = new ArrayList<>();
+		List<Integer> expectedCounts = new ArrayList<>();
+		List<Integer> foundCounts = new ArrayList<>();
+		addInventoryCounts(inventories.getLeft(), true, itemTypes, expectedCounts, foundCounts);
+		addInventoryCounts(inventories.getRight(), false, itemTypes, expectedCounts, foundCounts);
+
+		List<Pair<ItemStack, Integer>> difference = new ArrayList<>();
+		for (int i = 0; i < itemTypes.size(); i++) {
+			int countDifference = foundCounts.get(i) - expectedCounts.get(i);
+			if (countDifference != 0) {
+				difference.add(Pair.of(itemTypes.get(i), countDifference));
+			}
+		}
+		return difference;
+	}
+
+	@Unique
+	private static void addInventoryCounts(Container inventory, boolean expected, List<ItemStack> itemTypes, List<Integer> expectedCounts, List<Integer> foundCounts) {
+		for (int i = 0; i < inventory.getContainerSize(); i++) {
+			ItemStack stack = inventory.getItem(i);
+			if (stack.isEmpty()) {
+				continue;
+			}
+
+			int itemIndex = -1;
+			for (int j = 0; j < itemTypes.size(); j++) {
+				if (ItemStack.isSameItemSameComponents(itemTypes.get(j), stack)) {
+					itemIndex = j;
+					break;
+				}
+			}
+			if (itemIndex == -1) {
+				itemIndex = itemTypes.size();
+				itemTypes.add(stack.copyWithCount(1));
+				expectedCounts.add(0);
+				foundCounts.add(0);
+			}
+
+			if (expected) {
+				expectedCounts.set(itemIndex, expectedCounts.get(itemIndex) + stack.getCount());
+			} else {
+				foundCounts.set(itemIndex, foundCounts.get(itemIndex) + stack.getCount());
+			}
+		}
+	}
+
+	@Unique
+	private static boolean hasSameInventoryDifference(List<Pair<ItemStack, Integer>> first, List<Pair<ItemStack, Integer>> second) {
+		if (first.size() != second.size()) {
+			return false;
+		}
+
+		for (Pair<ItemStack, Integer> firstDifference : first) {
+			boolean matched = false;
+			for (Pair<ItemStack, Integer> secondDifference : second) {
+				if (firstDifference.getRight().equals(secondDifference.getRight())
+					&& ItemStack.isSameItemSameComponents(firstDifference.getLeft(), secondDifference.getLeft())) {
+					matched = true;
+					break;
+				}
+			}
+			if (!matched) {
+				return false;
+			}
+		}
+		return true;
 	}
 
 	@ModifyExpressionValue(method = "verifyChunks", at = @At(value = "INVOKE", target = "Lfi/dy/masa/litematica/world/ChunkManagerSchematic;hasChunk(II)Z", remap = true))

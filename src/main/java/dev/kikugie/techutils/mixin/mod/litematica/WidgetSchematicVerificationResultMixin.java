@@ -8,7 +8,9 @@ import fi.dy.masa.litematica.gui.widgets.WidgetSchematicVerificationResult;
 import fi.dy.masa.litematica.render.OverlayRenderer;
 import fi.dy.masa.litematica.render.RenderUtils;
 import fi.dy.masa.litematica.util.BlockInfoAlignment;
+import fi.dy.masa.malilib.gui.GuiBase;
 import fi.dy.masa.malilib.gui.LeftRight;
+import fi.dy.masa.malilib.gui.button.ButtonBase;
 import fi.dy.masa.malilib.gui.widgets.WidgetListEntrySortable;
 import fi.dy.masa.malilib.render.GuiContext;
 import fi.dy.masa.malilib.render.InventoryOverlay;
@@ -30,6 +32,8 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import java.util.HashSet;
 import java.util.Set;
@@ -37,6 +41,7 @@ import java.util.Set;
 import static dev.kikugie.techutils.feature.containerscan.verifier.InventoryOverlay.delayRenderingHoveredStack;
 import static dev.kikugie.techutils.feature.containerscan.verifier.InventoryOverlay.hoveredStackToRender;
 import static dev.kikugie.techutils.feature.containerscan.verifier.InventoryOverlay.infoOverlayInstance;
+import static dev.kikugie.techutils.feature.containerscan.verifier.SchematicVerifierExtension.WRONG_INVENTORIES;
 
 @Mixin(value = WidgetSchematicVerificationResult.class, remap = false)
 public abstract class WidgetSchematicVerificationResultMixin<InventoryBE extends BlockEntity & Container> extends WidgetListEntrySortable<GuiSchematicVerifier.BlockMismatchEntry> {
@@ -166,5 +171,25 @@ public abstract class WidgetSchematicVerificationResultMixin<InventoryBE extends
 		InventoryOverlay.renderInventoryStacks(ctx, type, inv, xInv + props.slotOffsetX, yInv + props.slotOffsetY, props.slotsPerRow, 0, inv.getContainerSize(), disabledSlots, mouseX, mouseY);
 
         return props.height + compatShift;
+	}
+
+	@Mixin(targets = "fi.dy.masa.litematica.gui.widgets.WidgetSchematicVerificationResult$ButtonListener", remap = false)
+	public static class ButtonListenerMixin {
+		@Shadow @Final private GuiSchematicVerifier.BlockMismatchEntry mismatchEntry;
+		@Shadow @Final private GuiSchematicVerifier guiSchematicVerifier;
+
+		@Inject(method = "actionPerformedWithButton", at = @At("HEAD"), cancellable = true)
+		private void ignoreSimilarInventories(ButtonBase button, int mouseButton, CallbackInfo ci) {
+			if (!GuiBase.isShiftDown() || mismatchEntry.mismatchType != WRONG_INVENTORIES) {
+				return;
+			}
+
+			var verifier = guiSchematicVerifier.getPlacement().getSchematicVerifier();
+			var similarMismatches = ((dev.kikugie.techutils.feature.containerscan.verifier.SchematicVerifierExtension) verifier)
+				.getSimilarWrongInventoryMismatches$techutils(mismatchEntry.blockMismatch);
+			verifier.addIgnoredStateMismatches(similarMismatches);
+			guiSchematicVerifier.initGui();
+			ci.cancel();
+		}
 	}
 }

@@ -2,6 +2,7 @@ package dev.kikugie.techutils.feature.containerscan.verifier;
 
 import com.mojang.serialization.Codec;
 import fi.dy.masa.litematica.schematic.verifier.SchematicVerifier;
+import fi.dy.masa.litematica.schematic.verifier.SchematicVerifier.BlockMismatch;
 import fi.dy.masa.litematica.schematic.verifier.SchematicVerifier.MismatchType;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.nbt.CompoundTag;
@@ -52,6 +53,8 @@ public interface SchematicVerifierExtension {
 	}
 
 	List<SchematicVerifier.BlockMismatch> getSelectedInventoryMismatches$techutils();
+
+	List<BlockMismatch> getSimilarWrongInventoryMismatches$techutils(BlockMismatch mismatch);
 
 	int getWrongInventoriesCount$techutils();
 }

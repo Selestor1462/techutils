@@ -13,6 +13,7 @@ You are on your own if you decide to remove these restrictions using [Dependency
 
 - Inventory Verifier addon to Litematica's Schematic Verifier  
   - Conveniently displays the difference between the expected and found inventory contents side-by-side.  
+  - Shift-click an inventory mismatch's Ignore button to ignore every inventory with the same item-count differences.
   - Has semantic slot highlighting (view feature `inventoryScreenOverlay` further down).  
   - Turning on `verifyItemComponents` will require item components to match and will also visualize them in the item tooltip for you to compare.  
   - Enables schematic creators to use [item predicates](https://minecraft.wiki/w/Template:Nbt_inherit/conditions/item/template) - a flexible way to specify what properties items should have. [Here's](https://misode.github.io/predicate/?share=3lvOcqP7xk) an impractical but exhaustive example via Misode's handy generator.
